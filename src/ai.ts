@@ -166,7 +166,7 @@ export class AIService {
         stepMs: 45_000,
       },
       stopWhen: [
-        stepCountIs(20),
+        stepCountIs(50),
         ({steps}) =>
           steps.reduce(
             (a, c) =>
