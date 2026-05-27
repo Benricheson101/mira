@@ -21,6 +21,7 @@ import {evalMathExpr} from './tools/math';
 import {ragTools} from './tools/rag';
 import {currentTime} from './tools/time';
 import {getPageContents, webSearch} from './tools/webSearch';
+import {ifLog} from './util/log';
 
 export type Role = 'user' | 'assistant' | 'system';
 
@@ -168,20 +169,26 @@ export class AIService {
       stopWhen: [
         stepCountIs(50),
         ({steps}) =>
-          steps.reduce(
-            (a, c) =>
-              (c.usage.inputTokenDetails.noCacheTokens ||
-                c.usage.totalTokens ||
-                0) + a,
-            0
-          ) > 50_000,
+          ifLog(
+            'tokens >= 50_000',
+            steps.reduce(
+              (a, c) =>
+                (c.usage.inputTokenDetails.noCacheTokens ||
+                  c.usage.totalTokens ||
+                  0) + a,
+              0
+            ) > 50_000
+          ),
         ({steps}) =>
-          steps.reduce(
-            (a, c) =>
-              ((c.providerMetadata?.openrouter?.usage as {cost?: number})
-                ?.cost || 0) + a,
-            0
-          ) > 0.015,
+          ifLog(
+            'cost exceeds $0.015',
+            steps.reduce(
+              (a, c) =>
+                ((c.providerMetadata?.openrouter?.usage as {cost?: number})
+                  ?.cost || 0) + a,
+              0
+            ) > 0.015
+          ),
       ],
       // temperature: 0.9,
       topP: 0.93,
