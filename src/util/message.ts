@@ -207,8 +207,11 @@ export const sendMessage = async ({
     const isLast = i === messagesToSend.length - 1;
     const hasFiles = isLast && files.length > 0;
 
+    const text =
+      messagesToSend[i] || (hasFiles ? '' : ':x: Model returned no text.');
+
     const msgContent =
-      messagesToSend[i] +
+      text +
       (isLast && config.misc.debug_show_tokens
         ? `\n\n-# input: ${usage.in} tokens (${usage.in - usage.cached} uncached, ${usage.cached} cached), output: ${usage.out}. cost: $${usage.cost}. steps; ${usage.steps}. provider: ${usage.provider}`
         : '');

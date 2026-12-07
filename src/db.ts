@@ -61,6 +61,7 @@ export class Database {
     insertTranscription: StatementSync;
     deleteTranscription: StatementSync;
     getTranscription: StatementSync;
+    getImageURLFromMessageID: StatementSync;
   };
 
   constructor(dbPath: string) {
@@ -194,6 +195,12 @@ export class Database {
     ) as DBTranscription | null;
   }
 
+  getImageURLFromMessageID(messageID: string) {
+    return this.queries.getImageURLFromMessageID.get(messageID)?.image_url as
+      | string
+      | null;
+  }
+
   initDb() {
     this.db.exec('pragma foreign_keys = on;');
     for (const migration of DB_MIGRATIONS) {
@@ -304,6 +311,12 @@ export class Database {
         select *
         from transcriptions
         where voice_message_id = ?
+      `),
+
+      getImageURLFromMessageID: this.db.prepare(`
+        select image_url
+        from messages
+        where id = ?
       `),
     };
   }

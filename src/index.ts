@@ -107,7 +107,7 @@ discord.on('messageCreate', async msg => {
       !!msg.reference?.messageId &&
       db.isInConvo(BigInt(msg.reference!.messageId!));
 
-    if (isPing && isReplyToOther && !isReplyToBot) {
+    if (isPing && isReplyToOther && !isReplyToBot && !isReplyInConvo) {
       const repliedMsg = await msg.fetchReference();
       db.insertDiscordMessage(repliedMsg);
     }
@@ -142,6 +142,7 @@ discord.on('messageCreate', async msg => {
           replyingToMsgID: msg.id,
           botUsername: discord.user!.username,
           serverName: msg.guild!.name,
+          channelID: msg.channel.id,
           channelName: msg.channel.parent?.name || msg.channel.name,
           channelDescription: (msg.channel as TextChannel).topic || '<none>',
           member: msg.member!,

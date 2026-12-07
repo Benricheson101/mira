@@ -39,6 +39,10 @@ export type RAGConfig = {
   embedding_model: string;
 };
 
+export type SlopCheckConfig = {
+  openai_api_key: string;
+};
+
 export type MiscConfig = {
   debug_show_tokens: boolean;
 };
@@ -58,6 +62,7 @@ export type Config = {
   rag: RAGConfig;
   misc: MiscConfig;
   transcription: TranscriptionConfig;
+  slopcheck: SlopCheckConfig;
 };
 
 export let config: Config;

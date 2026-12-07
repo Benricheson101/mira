@@ -126,6 +126,11 @@ jina_api_key = ""
 endpoint = ""
 # bearer token
 api_key = ""
+
+[slopcheck]
+# openai's content provinence api is used for checking synthid. info here:
+# https://developers.openai.com/api/docs/guides/content-provenance
+openai_api_key = ""
 ```
 
 `./knowledge/<server_id>.toml`

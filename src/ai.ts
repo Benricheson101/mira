@@ -13,12 +13,14 @@ import {
 } from 'ai';
 import {createOllama} from 'ai-sdk-ollama';
 import type {GuildMember} from 'discord.js';
+import {OpenAI} from 'openai';
 
 import {config} from './config';
 import type {Database, DBMessage} from './db';
 import {discordMessageTools} from './tools/discordMessage';
 import {evalMathExpr} from './tools/math';
 import {ragTools} from './tools/rag';
+import {slopcheckTools} from './tools/synthid';
 import {currentTime} from './tools/time';
 import {getPageContents, webSearch} from './tools/webSearch';
 import {ifLog} from './util/log';
@@ -35,6 +37,7 @@ const TOOLS = {
 export class AIService {
   private openrouter: ReturnType<typeof createOpenRouter>;
   private ollama: ReturnType<typeof createOllama>;
+  private openai?: OpenAI;
 
   private isLocal = config.provider.base_url.includes('localhost');
 
@@ -56,6 +59,10 @@ export class AIService {
     });
 
     this.systemPrompt = config.provider.system_prompt;
+
+    if (config.slopcheck?.openai_api_key) {
+      this.openai = new OpenAI({apiKey: config.slopcheck.openai_api_key});
+    }
   }
 
   async *streamText({
@@ -67,6 +74,7 @@ export class AIService {
       replyingToMsgID: string;
       botUsername: string;
       serverName: string;
+      channelID: string;
       channelName: string;
       channelDescription: string;
       member: GuildMember;
@@ -74,30 +82,42 @@ export class AIService {
     };
   }) {
     const convo: ModelMessage[] = await Promise.all(
-      messages.slice(-config.model.max_history!).map(
-        async (m, i, a) =>
-          <ModelMessage>{
-            role: m.role,
-            content: [
-              m.image_url &&
-                i >= a.length - 8 && {
+      messages.slice(-config.model.max_history!).map(async (m, i, a) => {
+        const image =
+          m.image_url && i >= a.length - 8
+            ? [
+                {
                   type: 'image',
                   image: this.isLocal
                     ? await fetch(m.image_url).then(r => r.arrayBuffer())
                     : new URL(m.image_url),
                 },
 
-              m.content && {
-                type: 'text',
-                text:
-                  m.role === 'user'
-                    ? `[Username: "${m.username || '<unknown>'}", Nickname: "${m.nickname || m.username || '<unknown>'}"]: ${m.content}`
-                    : m.content,
-              },
-            ].filter(Boolean),
-          }
-      )
+                {
+                  type: 'text',
+                  text: `[Username: "${m.username || '<unknown>'}", Nickname: "${m.nickname || m.username || '<unknown>'}"]: <Image ID: ${m.id}>`,
+                },
+              ]
+            : [];
+
+        return <ModelMessage>{
+          role: m.role,
+          content: [
+            ...image,
+
+            m.content && {
+              type: 'text',
+              text:
+                m.role === 'user'
+                  ? `[Username: "${m.username || '<unknown>'}", Nickname: "${m.nickname || m.username || '<unknown>'}"]: ${m.content}`
+                  : m.content,
+            },
+          ].filter(Boolean),
+        };
+      })
     );
+
+    console.dir(convo, {depth: null});
 
     const hasImage = convo.some(
       c => Array.isArray(c.content) && c.content.some(c => c.type === 'image')
@@ -161,6 +181,7 @@ export class AIService {
         ...TOOLS,
         ...discordMessageTools(context.member),
         ...ragTools(context.member, context.db, this),
+        ...(this.openai ? slopcheckTools(context.db, this.openai) : {}),
       },
       timeout: {
         totalMs: 90_000,
@@ -278,6 +299,13 @@ export class AIService {
             case 'evaluate_math_expr': {
               tools.push(
                 `evaluating \`${(part.input as any).expr as string}\``
+              );
+              break;
+            }
+
+            case 'synthid_check_image': {
+              tools.push(
+                `checking [image](<https://discord.com/channels/${context.member.guild.id}/${context.channelID}/${(part.input as any).imageID as string}>) for SynthID watermark`
               );
               break;
             }
