@@ -7,9 +7,11 @@ import {
   generateText,
   type ModelMessage,
   Output,
+  type StepResult,
   type SystemModelMessage,
   stepCountIs,
   streamText,
+  type ToolSet,
 } from 'ai';
 import {createOllama} from 'ai-sdk-ollama';
 import type {GuildMember} from 'discord.js';
@@ -33,6 +35,33 @@ const TOOLS = {
   get_current_time: currentTime,
   evaluate_math_expr: evalMathExpr,
 };
+
+// soft limits: once hit, tools are disabled so the model is forced to answer
+const SOFT_MAX_STEPS = 15;
+const SOFT_MAX_TOKENS = 50_000;
+const SOFT_MAX_COST = 0.015;
+
+// hard stop
+const HARD_MAX_STEPS = 20;
+const HARD_MAX_TOKENS = 80_000;
+const HARD_MAX_COST = 0.03;
+
+type BudgetStep = Pick<StepResult<ToolSet>, 'usage' | 'providerMetadata'>;
+
+const usedTokens = (steps: BudgetStep[]) =>
+  steps.reduce(
+    (a, c) =>
+      (c.usage.inputTokenDetails.noCacheTokens || c.usage.totalTokens || 0) + a,
+    0
+  );
+
+const usedCost = (steps: BudgetStep[]) =>
+  steps.reduce(
+    (a, c) =>
+      ((c.providerMetadata?.openrouter?.usage as {cost?: number})?.cost || 0) +
+      a,
+    0
+  );
 
 export class AIService {
   private openrouter: ReturnType<typeof createOpenRouter>;
@@ -187,29 +216,38 @@ export class AIService {
         totalMs: 90_000,
         stepMs: 45_000,
       },
+      prepareStep: ({steps, stepNumber, messages}) => {
+        const overBudget =
+          ifLog(
+            `soft step limit (${stepNumber})`,
+            stepNumber >= SOFT_MAX_STEPS
+          ) ||
+          ifLog('soft token limit', usedTokens(steps) > SOFT_MAX_TOKENS) ||
+          ifLog('soft cost limit', usedCost(steps) > SOFT_MAX_COST);
+
+        if (!overBudget) {
+          return undefined;
+        }
+
+        // appended at the end (not merged into the system prompt) so the
+        // cached prefix stays intact
+        return {
+          toolChoice: 'none',
+          messages: [
+            ...messages,
+            {
+              role: 'system',
+              content:
+                'You have used up your tool budget for this response. Do not call any more tools. Answer the user now using the information you already have.',
+            },
+          ],
+        };
+      },
       stopWhen: [
-        stepCountIs(50),
+        stepCountIs(HARD_MAX_STEPS),
         ({steps}) =>
-          ifLog(
-            'tokens >= 50_000',
-            steps.reduce(
-              (a, c) =>
-                (c.usage.inputTokenDetails.noCacheTokens ||
-                  c.usage.totalTokens ||
-                  0) + a,
-              0
-            ) > 50_000
-          ),
-        ({steps}) =>
-          ifLog(
-            'cost exceeds $0.015',
-            steps.reduce(
-              (a, c) =>
-                ((c.providerMetadata?.openrouter?.usage as {cost?: number})
-                  ?.cost || 0) + a,
-              0
-            ) > 0.015
-          ),
+          ifLog('hard token limit', usedTokens(steps) > HARD_MAX_TOKENS),
+        ({steps}) => ifLog('hard cost limit', usedCost(steps) > HARD_MAX_COST),
       ],
       // temperature: 0.9,
       topP: 0.93,
@@ -217,140 +255,149 @@ export class AIService {
       frequencyPenalty: 0.1,
     });
 
-    sendingSet.delete(ac);
-    if (!sendingSet.size) {
-      this.sending.delete(context.replyingToMsgID);
-    }
+    try {
+      let text = '';
+      const tools: string[] = [];
+      const prevReasonings: string[] = [];
+      let reasoning = '';
+      let lastYield = Date.now();
+      let state = 'reasoning';
 
-    let text = '';
-    const tools: string[] = [];
-    const prevReasonings: string[] = [];
-    let reasoning = '';
-    let lastYield = Date.now();
-    let state = 'reasoning';
+      const MIN_TIME = 500;
 
-    const MIN_TIME = 500;
-
-    const keepStates = new Set(['reasoning-delta', 'text-delta', 'tool-call']);
-    for await (const part of llmResult.fullStream) {
-      if (part.type === 'finish') {
-        console.log('finished because:', part.finishReason);
-      }
-
-      if (!keepStates.has(part.type)) {
-        continue;
-      }
-
-      const prevState = state;
-      if (prevState !== part.type) {
-        yield {
-          state,
-          text,
-          reasoning,
-          tools,
-        };
-
-        tools.length = 0;
-        prevReasonings.push(reasoning);
-        reasoning = '';
-        text = '';
-        state = part.type;
-      }
-
-      switch (part.type) {
-        case 'reasoning-delta': {
-          reasoning += part.text;
-          break;
+      const keepStates = new Set([
+        'reasoning-delta',
+        'text-delta',
+        'tool-call',
+      ]);
+      for await (const part of llmResult.fullStream) {
+        if (part.type === 'finish') {
+          console.log('finished because:', part.finishReason);
         }
 
-        case 'text-delta': {
-          text += part.text;
-          break;
+        if (!keepStates.has(part.type)) {
+          continue;
         }
 
-        case 'tool-call': {
-          switch (part.toolName) {
-            case 'search_web': {
-              tools.push(
-                `searching the web for "${(part.input as any).query as string}"`
-              );
-              break;
-            }
+        const prevState = state;
+        if (prevState !== part.type) {
+          yield {
+            state,
+            text,
+            reasoning,
+            tools,
+          };
 
-            case 'query_server_knowledge': {
-              tools.push(
-                `searching server rules for "${(part.input as any).query as string}`
-              );
-              break;
-            }
+          tools.length = 0;
+          prevReasonings.push(reasoning);
+          reasoning = '';
+          text = '';
+          state = part.type;
+        }
 
-            case 'current_time': {
-              tools.push(
-                `getting the current time in \`${(part.input as any).timezone as string}\``
-              );
-              break;
-            }
-
-            case 'get_page_contents': {
-              tools.push(`reading <${(part.input as any).url as string}>`);
-              break;
-            }
-
-            case 'evaluate_math_expr': {
-              tools.push(
-                `evaluating \`${(part.input as any).expr as string}\``
-              );
-              break;
-            }
-
-            case 'synthid_check_image': {
-              tools.push(
-                `checking [image](<https://discord.com/channels/${context.member.guild.id}/${context.channelID}/${(part.input as any).imageID as string}>) for SynthID watermark`
-              );
-              break;
-            }
-
-            default: {
-              tools.push(`\`${part.toolName}\``);
-            }
+        switch (part.type) {
+          case 'reasoning-delta': {
+            reasoning += part.text;
+            break;
           }
-          break;
+
+          case 'text-delta': {
+            text += part.text;
+            break;
+          }
+
+          case 'tool-call': {
+            switch (part.toolName) {
+              case 'search_web': {
+                tools.push(
+                  `searching the web for "${(part.input as any).query as string}"`
+                );
+                break;
+              }
+
+              case 'query_server_knowledge': {
+                tools.push(
+                  `searching server rules for "${(part.input as any).query as string}`
+                );
+                break;
+              }
+
+              case 'current_time': {
+                tools.push(
+                  `getting the current time in \`${(part.input as any).timezone as string}\``
+                );
+                break;
+              }
+
+              case 'get_page_contents': {
+                tools.push(`reading <${(part.input as any).url as string}>`);
+                break;
+              }
+
+              case 'evaluate_math_expr': {
+                tools.push(
+                  `evaluating \`${(part.input as any).expr as string}\``
+                );
+                break;
+              }
+
+              case 'synthid_check_image': {
+                tools.push(
+                  `checking [image](<https://discord.com/channels/${context.member.guild.id}/${context.channelID}/${(part.input as any).imageID as string}>) for SynthID watermark`
+                );
+                break;
+              }
+
+              default: {
+                tools.push(`\`${part.toolName}\``);
+              }
+            }
+            break;
+          }
+        }
+
+        const currentTime = Date.now();
+        if (currentTime - lastYield >= MIN_TIME) {
+          lastYield = currentTime;
+          yield {
+            state,
+            text,
+            reasoning,
+            tools,
+          };
         }
       }
 
-      const currentTime = Date.now();
-      if (currentTime - lastYield >= MIN_TIME) {
-        lastYield = currentTime;
-        yield {
-          state,
-          text,
-          reasoning,
-          tools,
-        };
+      const providerMetadata = await llmResult.providerMetadata;
+      const totalUsage = await llmResult.totalUsage;
+
+      const usage = {
+        provider: this.isLocal
+          ? 'ollama (local)'
+          : (providerMetadata?.openrouter?.provider as string) || 'unknown',
+        in: totalUsage.inputTokens || 0,
+        out: totalUsage.outputTokens || 0,
+        reasoning: totalUsage.outputTokenDetails.reasoningTokens || 0,
+        cached: totalUsage.inputTokenDetails.cacheReadTokens || 0,
+        total: totalUsage.totalTokens || 0,
+        cost:
+          (providerMetadata?.openrouter?.usage as {cost?: number})?.cost || 0,
+      };
+
+      yield {
+        state: 'finish',
+        fullReasoning: prevReasonings,
+        fullText: await llmResult.text,
+        usage,
+      };
+    } finally {
+      // only drop the abort controller once the stream is fully consumed, so
+      // deleting the parent message can still cancel an in-progress response
+      sendingSet.delete(ac);
+      if (!sendingSet.size) {
+        this.sending.delete(context.replyingToMsgID);
       }
     }
-
-    const providerMetadata = await llmResult.providerMetadata;
-    const totalUsage = await llmResult.totalUsage;
-
-    const usage = {
-      provider: this.isLocal
-        ? 'ollama (local)'
-        : (providerMetadata?.openrouter?.provider as string) || 'unknown',
-      in: totalUsage.inputTokens || 0,
-      out: totalUsage.outputTokens || 0,
-      reasoning: totalUsage.outputTokenDetails.reasoningTokens || 0,
-      cached: totalUsage.inputTokenDetails.cacheReadTokens || 0,
-      total: totalUsage.totalTokens || 0,
-      cost: (providerMetadata?.openrouter?.usage as {cost?: number})?.cost || 0,
-    };
-
-    yield {
-      state: 'finish',
-      fullReasoning: prevReasonings,
-      fullText: await llmResult.text,
-      usage,
-    };
   }
 
   async getEmbedding(query: string): Promise<number[]> {

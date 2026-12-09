@@ -29,8 +29,7 @@ export const discordMessageTools = (member: GuildMember) => ({
 
       const botPermsIn = ch.permissionsFor(ch.client.user.id);
       if (
-        !botPermsIn ||
-        !botPermsIn.has(
+        !botPermsIn?.has(
           PermissionFlagsBits.ReadMessageHistory |
             PermissionFlagsBits.ViewChannel
         )
