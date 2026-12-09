@@ -52,8 +52,6 @@ discord.on('messageCreate', async msg => {
         return;
       }
 
-      msg.attachments.first()!.contentType;
-
       const [reply, transcribed] = await Promise.allSettled([
         msg.reply({
           content: '-# transcribing...',
@@ -297,7 +295,7 @@ discord.on('messageUpdate', async msg => {
       return;
     }
 
-    if (!db.isInConvo) {
+    if (!db.isInConvo(BigInt(msg.id))) {
       return;
     }
 

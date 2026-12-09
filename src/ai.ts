@@ -322,7 +322,7 @@ export class AIService {
                 break;
               }
 
-              case 'current_time': {
+              case 'get_current_time': {
                 tools.push(
                   `getting the current time in \`${(part.input as any).timezone as string}\``
                 );
