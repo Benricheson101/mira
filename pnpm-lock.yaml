@@ -40,8 +40,8 @@ importers:
         version: 4.3.6
     devDependencies:
       '@benricheson101/util':
-        specifier: ^1.5.5
-        version: 1.5.5
+        specifier: ^1.5.8
+        version: 1.5.8
       '@biomejs/biome':
         specifier: ^2.4.10
         version: 2.4.10
@@ -77,8 +77,8 @@ packages:
     resolution: {integrity: sha512-JiDShH45zKHWyGe4ZNVRrCjBz8Nh9TMmZG1kh4QTK8hCBTWBi8Da+i7s1fJw7/lYpM4ccepSNfqzZ/QvABBi5g==}
     engines: {node: '>=6.9.0'}
 
-  '@benricheson101/util@1.5.5':
-    resolution: {integrity: sha512-e9iXZTpxPFomWifwf9gfaayfrBXA1MWtKB0FynpIt+q+vZqARc32S2nMaoW9D1+Qq6LfwnmgZC6v0GMiwo+Usg==}
+  '@benricheson101/util@1.5.8':
+    resolution: {integrity: sha512-S5B+b1nVcKlPDrBaoit3Il4GAKUvyYJjEcK8oaM97DpmFsWmA2BaWyr18y7HWcr9Yw4MktgYGlQqqrumKctmUg==}
 
   '@biomejs/biome@2.4.10':
     resolution: {integrity: sha512-xxA3AphFQ1geij4JTHXv4EeSTda1IFn22ye9LdyVPoJU19fNVl0uzfEuhsfQ4Yue/0FaLs2/ccVi4UDiE7R30w==}
@@ -406,7 +406,7 @@ snapshots:
 
   '@babel/runtime@7.29.2': {}
 
-  '@benricheson101/util@1.5.5': {}
+  '@benricheson101/util@1.5.8': {}
 
   '@biomejs/biome@2.4.10':
     optionalDependencies:

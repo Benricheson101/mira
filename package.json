@@ -14,7 +14,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.30.3",
   "devDependencies": {
-    "@benricheson101/util": "^1.5.5",
+    "@benricheson101/util": "^1.5.8",
     "@biomejs/biome": "^2.4.10",
     "@types/json-schema": "^7.0.15",
     "@types/node": "^25.5.2",

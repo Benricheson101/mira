@@ -1,5 +1,6 @@
 import {basename} from 'node:path';
 
+import {LRU} from '@benricheson101/util';
 import {tool} from 'ai';
 import {type OpenAI, toStreamingFile} from 'openai';
 import type {ContentProvenanceCheck} from 'openai/resources/content-provenance-checks';
@@ -7,7 +8,7 @@ import {z} from 'zod';
 
 import type {Database} from '../db';
 
-export const SLOP_CACHE = new Map<string, ContentProvenanceCheck.SynthID>();
+export const SLOP_CACHE = new LRU<string, ContentProvenanceCheck.SynthID>(500);
 
 export const slopcheckTools = (db: Database, oai: OpenAI) => ({
   synthid_check_image: tool({

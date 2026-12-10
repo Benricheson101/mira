@@ -1,5 +1,6 @@
 import {DatabaseSync, type StatementSync} from 'node:sqlite';
 
+import {LRU} from '@benricheson101/util';
 import {cleanContent, type Message} from 'discord.js';
 import sqliteVec from 'sqlite-vec';
 
@@ -47,7 +48,7 @@ const DB_MIGRATIONS = [
 export class Database {
   db: DatabaseSync;
 
-  #isInConvoCache = new Map<bigint, boolean>();
+  #isInConvoCache = new LRU<bigint, boolean>(10_000);
 
   queries!: {
     insertMessage: StatementSync;
@@ -106,7 +107,6 @@ export class Database {
   isInConvo(msgID: bigint): boolean {
     const fromCache = this.#isInConvoCache.get(msgID);
     if (fromCache !== undefined) {
-      console.log({fromCache});
       return fromCache;
     }
 

@@ -1,3 +1,4 @@
+import {LRU} from '@benricheson101/util';
 import {tool} from 'ai';
 import {z} from 'zod';
 
@@ -26,7 +27,7 @@ export const webSearch = tool({
   },
 });
 
-const PAGE_CONTENT_CACHE = new Map<string, string>();
+const PAGE_CONTENT_CACHE = new LRU<string, string>(100);
 
 export const getPageContents = tool({
   description:

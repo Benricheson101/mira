@@ -69,7 +69,7 @@ discord.on('messageCreate', async msg => {
 
       if (transcribed.status === 'rejected') {
         console.error('Failed to transcribe message:', transcribed.reason);
-        reply.value.edit({
+        await reply.value.edit({
           content: '-# :x: failed to transcribe message',
           allowedMentions: {
             parse: [],
@@ -80,7 +80,7 @@ discord.on('messageCreate', async msg => {
         return;
       }
 
-      reply.value
+      await reply.value
         .edit({
           content: transcribed.value.text,
           allowedMentions: {
@@ -126,9 +126,9 @@ discord.on('messageCreate', async msg => {
 
     const convo = db.getConversation(BigInt(msg.id));
 
-    msg.channel.sendTyping();
+    msg.channel.sendTyping().catch(() => {});
     const typingInterval = setInterval(
-      () => msg.channel.sendTyping(),
+      () => msg.channel.sendTyping().catch(() => {}),
       1_000 * 10
     );
 
@@ -194,7 +194,9 @@ discord.on('messageCreate', async msg => {
 
         try {
           if (sent) {
-            sent.edit({content: text});
+            sent
+              .edit({content: text})
+              .catch(e => console.error('failed to edit agent response:', e));
           } else {
             sent = await msg.reply({
               content: text,
@@ -276,12 +278,16 @@ discord.on('messageDelete', msg => {
       const deleted = db.deleteTranscription(BigInt(msg.id));
 
       for (const d of deleted) {
-        msg.client.rest.delete(
-          Routes.channelMessage(
-            msg.channel.id,
-            d.transcription_message_id.toString()
+        msg.client.rest
+          .delete(
+            Routes.channelMessage(
+              msg.channel.id,
+              d.transcription_message_id.toString()
+            )
           )
-        );
+          .catch(e =>
+            console.error('failed to delete transcription message:', e)
+          );
       }
     }
   } catch (err) {
@@ -341,7 +347,9 @@ discord.on('interactionCreate', async i => {
             allowedMentions: {
               repliedUser: false,
             },
-          });
+          }).catch(e =>
+            console.error('failed to edit in transcribed voice message', e)
+          );
 
           db.insertTranscription(
             BigInt(i.targetMessage.id),
@@ -351,7 +359,7 @@ discord.on('interactionCreate', async i => {
           );
         } catch (err) {
           console.error('failed to transcribe voice message in dm:', err);
-          i.editReply({
+          await i.editReply({
             content: '-# :x: failed to transcribe message',
             allowedMentions: {
               repliedUser: false,

@@ -391,8 +391,6 @@ export class AIService {
         usage,
       };
     } finally {
-      // only drop the abort controller once the stream is fully consumed, so
-      // deleting the parent message can still cancel an in-progress response
       sendingSet.delete(ac);
       if (!sendingSet.size) {
         this.sending.delete(context.replyingToMsgID);
